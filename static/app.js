@@ -783,6 +783,7 @@ function initTabs() {
             document.getElementById(btn.dataset.tab).classList.add('active');
             if (btn.dataset.tab === 'discover-view') fetchDiscoverData();
             if (btn.dataset.tab === 'screener-view') fetchQMJScreener();
+            if (btn.dataset.tab === 'deep-research-view' && window.initDeepResearch) window.initDeepResearch();
         });
     });
 }

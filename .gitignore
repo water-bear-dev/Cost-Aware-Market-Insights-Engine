@@ -68,3 +68,6 @@ secrets/
 
 # Agentic Handoff
 agent_handoff.md
+
+# Eval Run Artifacts
+evals/runs/

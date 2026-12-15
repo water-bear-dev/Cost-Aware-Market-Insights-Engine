@@ -6,7 +6,13 @@ from src.config import settings
 
 logger = structlog.get_logger(__name__)
 
-def call_llm(prompt: str, max_tokens: int = 1000, temperature: float = 0.2) -> dict:
+def call_llm(
+    prompt: str,
+    max_tokens: int = 1000,
+    temperature: float = 0.2,
+    provider_override: str | None = None,
+    model_override: str | None = None,
+) -> dict:
     """
     Unified LLM API router supporting Ollama, OpenAI, Anthropic, Bedrock Converse, and Mock.
     Returns:
@@ -17,7 +23,7 @@ def call_llm(prompt: str, max_tokens: int = 1000, temperature: float = 0.2) -> d
             "model_used": str
         }
     """
-    provider = settings.llm_provider
+    provider = provider_override or settings.llm_provider
     if not provider:
         provider = "mock"
         
@@ -55,10 +61,11 @@ def call_llm(prompt: str, max_tokens: int = 1000, temperature: float = 0.2) -> d
         
     elif provider == "ollama":
         try:
+            model = model_override or settings.ollama_model
             resp = httpx.post(
                 f"{settings.ollama_url}/api/generate",
                 json={
-                    "model": settings.ollama_model,
+                    "model": model,
                     "prompt": prompt,
                     "stream": False,
                     "options": {"temperature": temperature}
@@ -73,7 +80,7 @@ def call_llm(prompt: str, max_tokens: int = 1000, temperature: float = 0.2) -> d
                 "text": full_text,
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
-                "model_used": f"ollama-{settings.ollama_model}"
+                "model_used": f"ollama-{model}"
             }
         except Exception as e:
             logger.error("Ollama invocation failed", error=str(e))
@@ -83,12 +90,13 @@ def call_llm(prompt: str, max_tokens: int = 1000, temperature: float = 0.2) -> d
         if not settings.openai_api_key:
             raise ValueError("openai_api_key settings missing in environment")
         try:
+            model = model_override or settings.openai_model
             headers = {
                 "Authorization": f"Bearer {settings.openai_api_key}",
                 "Content-Type": "application/json"
             }
             payload = {
-                "model": settings.openai_model,
+                "model": model,
                 "messages": [
                     {"role": "user", "content": prompt}
                 ],
@@ -109,7 +117,7 @@ def call_llm(prompt: str, max_tokens: int = 1000, temperature: float = 0.2) -> d
                     "text": full_text,
                     "input_tokens": input_tokens,
                     "output_tokens": output_tokens,
-                    "model_used": f"openai-{settings.openai_model}"
+                    "model_used": f"openai-{model}"
                 }
         except Exception as e:
             logger.error("OpenAI invocation failed", error=str(e))
@@ -119,13 +127,14 @@ def call_llm(prompt: str, max_tokens: int = 1000, temperature: float = 0.2) -> d
         if not settings.anthropic_api_key:
             raise ValueError("anthropic_api_key settings missing in environment")
         try:
+            model = model_override or settings.anthropic_model
             headers = {
                 "x-api-key": settings.anthropic_api_key,
                 "anthropic-version": "2023-06-01",
                 "content-type": "application/json"
             }
             payload = {
-                "model": settings.anthropic_model,
+                "model": model,
                 "messages": [
                     {"role": "user", "content": prompt}
                 ],
@@ -143,7 +152,7 @@ def call_llm(prompt: str, max_tokens: int = 1000, temperature: float = 0.2) -> d
                     "text": full_text,
                     "input_tokens": input_tokens,
                     "output_tokens": output_tokens,
-                    "model_used": f"anthropic-{settings.anthropic_model}"
+                    "model_used": f"anthropic-{model}"
                 }
         except Exception as e:
             logger.error("Anthropic native invocation failed", error=str(e))
@@ -152,7 +161,7 @@ def call_llm(prompt: str, max_tokens: int = 1000, temperature: float = 0.2) -> d
     elif provider == "bedrock":
         try:
             bedrock = boto3.client('bedrock-runtime', region_name=settings.aws_default_region)
-            model_id = "anthropic.claude-3-haiku-20240307-v1:0"
+            model_id = model_override or "anthropic.claude-3-haiku-20240307-v1:0"
             
             messages = [
                 {

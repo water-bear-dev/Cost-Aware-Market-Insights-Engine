@@ -85,6 +85,7 @@
                 <button class="tab-btn" data-tab="screener-view">QMJ Screener</button>
                 <button class="tab-btn" data-tab="search-compare-view">Search & Compare</button>
                 <button class="tab-btn" data-tab="research-lab-view">Research Lab</button>
+                <button class="tab-btn" data-tab="deep-research-view">Deep Research</button>
                 <span class="tab-nav-spacer"></span>
                 <button class="tab-btn" data-tab="finops-view">Costs</button>
                 <button class="tab-btn" data-tab="how-view">How it works</button>
@@ -888,6 +889,129 @@
             </div>
         </section>
 
+        <!-- Deep Research Section -->
+        <section id="deep-research-view" class="tab-content">
+            <div class="deep-research-layout">
+                <!-- Left Sidebar: Controls & Saved Reports -->
+                <aside class="glass flex-column dr-sidebar">
+                    <button id="dr-new-research-btn" class="glass-btn primary" style="width: 100%; padding: 0.65rem 1rem; font-size: 0.85rem;">
+                        + New Deep Research
+                    </button>
+
+                    <div class="dr-controls-group">
+                        <h3 class="dr-sidebar-heading">⚙️ Research Controls</h3>
+                        <label class="dr-field-label" for="dr-max-steps-input">Max Steps</label>
+                        <input type="number" id="dr-max-steps-input" class="glass-input" min="1" max="6" value="4" />
+
+                        <label class="dr-field-label" for="dr-budget-input">Budget Cap (USD)</label>
+                        <input type="number" id="dr-budget-input" class="glass-input" min="0" step="0.05" value="0.50" />
+
+                        <label class="dr-field-label" for="dr-provider-select">Model Provider</label>
+                        <select id="dr-provider-select" class="glass-input">
+                            <option value="">Default (Configured)</option>
+                            <option value="ollama">Local (Ollama)</option>
+                            <option value="openai">OpenAI</option>
+                            <option value="anthropic">Anthropic</option>
+                            <option value="bedrock">AWS Bedrock</option>
+                        </select>
+                    </div>
+
+                    <div class="dr-history-group">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem;">
+                            <h3 class="dr-sidebar-heading" style="margin: 0;">📚 Saved Reports</h3>
+                            <button id="dr-refresh-reports-btn" class="glass-btn" style="padding: 0.25rem 0.5rem; font-size: 0.72rem;">↻</button>
+                        </div>
+                        <div id="dr-reports-list" class="dr-reports-list custom-scrollbar">
+                            <p style="font-size: 0.78rem; color: var(--text-secondary);">No saved reports yet.</p>
+                        </div>
+                    </div>
+                </aside>
+
+                <!-- Right Workspace -->
+                <div class="dr-workspace">
+                    <!-- Query Prompt Card -->
+                    <div class="glass dr-card">
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem;">
+                            <div>
+                                <h2 style="font-size: 1.2rem; font-weight: 700; color: var(--accent); margin: 0;">🔬 Deep Financial Research Agent</h2>
+                                <p style="font-size: 0.82rem; color: var(--text-secondary); margin: 0.25rem 0 0 0;">
+                                    Generates an editable multi-step research plan backed by DuckDuckGo news/web, SEC EDGAR, ASX announcements, and yfinance financials.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="dr-query-form">
+                            <textarea id="dr-query-input" class="glass-input" rows="2" placeholder="Ask a deep research question (e.g., Compare NVDA and AMD AI data center growth, recent news catalysts, and SEC risks)..."></textarea>
+                            <div class="dr-query-actions">
+                                <input type="text" id="dr-tickers-input" class="glass-input" placeholder="Optional tickers (e.g. NVDA, AMD, BHP.AX)" style="flex: 1;" />
+                                <button id="dr-generate-plan-btn" class="glass-btn primary" style="padding: 0.6rem 1.25rem; font-size: 0.85rem;">
+                                    Generate Plan
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Editable Research Plan Card -->
+                    <div id="dr-plan-card" class="glass dr-card" style="display: none;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; border-bottom: 1px solid var(--glass-border); padding-bottom: 0.75rem;">
+                            <div style="flex: 1; min-width: 220px;">
+                                <span class="dim-label" style="font-size: 0.7rem; text-transform: uppercase;">Editable Research Plan</span>
+                                <input type="text" id="dr-plan-title-input" class="glass-input" style="margin-top: 0.35rem; font-weight: 600;" />
+                            </div>
+                            <div style="display: flex; gap: 0.5rem; align-items: center;">
+                                <button id="dr-add-step-btn" class="glass-btn" style="padding: 0.5rem 0.9rem; font-size: 0.8rem;">+ Add Step</button>
+                                <button id="dr-approve-run-btn" class="glass-btn primary" style="padding: 0.55rem 1.2rem; font-size: 0.85rem;">Approve &amp; Run Research</button>
+                            </div>
+                        </div>
+                        <div id="dr-plan-steps" class="dr-plan-steps"></div>
+                    </div>
+
+                    <!-- Live Progress & Discovered Sources Panel -->
+                    <div id="dr-progress-panel" class="glass dr-card" style="display: none;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.75rem;">
+                            <h3 style="font-size: 1rem; margin: 0; color: var(--text-primary);">⚡ Live Execution Progress</h3>
+                            <div style="display: flex; gap: 0.6rem; align-items: center;">
+                                <span id="dr-progress-status" class="badge">Running...</span>
+                                <span id="dr-cost-badge" class="badge">0 tokens · $0.0000</span>
+                            </div>
+                        </div>
+                        <div class="dr-progress-bar-track">
+                            <div id="dr-progress-bar-fill" class="dr-progress-bar-fill" style="width: 0%;"></div>
+                        </div>
+                        <div id="dr-progress-steps" class="dr-progress-steps"></div>
+                        <div style="margin-top: 1rem; border-top: 1px solid var(--glass-border); padding-top: 0.75rem;">
+                            <span class="dim-label" style="font-size: 0.72rem; text-transform: uppercase;">Discovered Sources</span>
+                            <div id="dr-sources-chips" class="dr-sources-chips"></div>
+                        </div>
+                    </div>
+
+                    <!-- Final Report & Follow-up Q&A -->
+                    <div id="dr-report-panel" class="glass dr-card" style="display: none;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; border-bottom: 1px solid var(--glass-border); padding-bottom: 0.9rem; margin-bottom: 1rem;">
+                            <div>
+                                <h3 id="dr-report-title" style="font-size: 1.15rem; margin: 0; color: var(--text-primary);">Research Report</h3>
+                                <p id="dr-report-meta" style="font-size: 0.76rem; color: var(--text-secondary); margin: 0.25rem 0 0 0;"></p>
+                            </div>
+                            <button id="dr-export-md-btn" class="glass-btn" style="padding: 0.45rem 0.9rem; font-size: 0.8rem;">
+                                📥 Export Markdown
+                            </button>
+                        </div>
+
+                        <div id="dr-report-body" class="dr-report-body custom-scrollbar"></div>
+
+                        <!-- Follow-up Q&A -->
+                        <div class="dr-followup-section">
+                            <h4 style="font-size: 0.9rem; margin: 0 0 0.75rem 0; color: var(--accent);">💬 Follow-up Q&amp;A (Grounded in Report)</h4>
+                            <div id="dr-followup-thread" class="dr-followup-thread"></div>
+                            <div style="display: flex; gap: 0.75rem; margin-top: 0.75rem;">
+                                <input type="text" id="dr-followup-input" class="glass-input" placeholder="Ask a follow-up question about these findings..." style="flex: 1;" />
+                                <button id="dr-followup-send-btn" class="glass-btn primary" style="padding: 0.55rem 1.1rem; font-size: 0.85rem;">Ask</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <!-- FinOps Section -->
         <section id="finops-view" class="tab-content">
             <div class="finops-board">
@@ -1605,5 +1729,6 @@
     </div>
 
     <script src="/static/app.js?v=10"></script>
+    <script src="/static/research.js?v=1"></script>
 </body>
 </html>

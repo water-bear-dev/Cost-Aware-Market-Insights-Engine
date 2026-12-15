@@ -48,5 +48,19 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  deep-research-mcp:
+    build: .
+    command: python -m src.mcp.deep_research.server
+    env_file:
+      - .env
+    environment:
+      - FASTMCP_TRANSPORT=sse
+      - FASTMCP_PORT=8011
+      - FASTMCP_HOST=0.0.0.0
+    ports:
+      - "8011:8011"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
 volumes:
   dynamodb-data:

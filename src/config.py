@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     tickers: str = "META,AAPL,AMZN,NFLX,GOOGL"
     enable_finops_limits: bool = False
     vibe_trading_mcp_url: str = "http://vibe-trading-mcp:8010/sse"
+    deep_research_mcp_url: str = "http://deep-research-mcp:8011/sse"
+    sec_user_agent: str = "CostAwareMarketInsightsEngine/1.0 (research@example.com)"
+    research_default_budget_usd: float = 0.50
+    research_max_steps: int = 6
     
     @model_validator(mode='after')
     def detect_environment_networking(self) -> 'Settings':
@@ -57,6 +61,8 @@ class Settings(BaseSettings):
                 self.ollama_url = "http://localhost:11434"
             if self.vibe_trading_mcp_url and "vibe-trading-mcp" in self.vibe_trading_mcp_url:
                 self.vibe_trading_mcp_url = "http://localhost:8010/sse"
+            if self.deep_research_mcp_url and "deep-research-mcp" in self.deep_research_mcp_url:
+                self.deep_research_mcp_url = "http://localhost:8011/sse"
                 
         return self
     
