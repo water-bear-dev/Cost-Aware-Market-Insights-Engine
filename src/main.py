@@ -160,6 +160,17 @@ async def lifespan(app: FastAPI):
             refresh_discover_caches()
         except Exception as e:
             logger.error("Startup Discover pre-warm failed", error=str(e))
+        # Refresh QMJ Screener DuckDB if missing or older than 7 days
+        try:
+            duckdb_path = os.getenv("DUCKDB_PATH", "scratch/qmj_screener.duckdb")
+            qmj_stale = (not os.path.exists(duckdb_path)) or (
+                (time.time() - os.path.getmtime(duckdb_path)) > 7 * 24 * 3600
+            )
+            if qmj_stale:
+                logger.info("QMJ Screener DuckDB is missing or stale (>7d). Running QMJ pipeline...", path=duckdb_path)
+                run_qmj_pipeline()
+        except Exception as e:
+            logger.error("Startup QMJ staleness check failed", error=str(e))
         
     threading.Thread(target=_startup_tasks, daemon=True).start()
 

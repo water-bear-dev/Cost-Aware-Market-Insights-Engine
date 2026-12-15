@@ -3,8 +3,11 @@ import json
 import os
 import structlog
 import concurrent.futures
+import sys
 import subprocess
 from datetime import datetime, timedelta
+
+QMJ_MAX_REPORT_DATE = os.getenv("QMJ_MAX_REPORT_DATE", "2026-09-30")
 
 logger = structlog.get_logger(__name__)
 
@@ -13,16 +16,15 @@ def fetch_single_ticker(symbol):
     try:
         ticker = yf.Ticker(symbol)
         
-        # Fetch dataframes
-        income_stmt = ticker.financials
-        balance_sheet = ticker.balance_sheet
-        cash_flow = ticker.cashflow
+        # Fetch quarterly dataframes first so Q3 (e.g. 2026-09-30) is captured; fall back to annual if empty
+        income_stmt = ticker.quarterly_financials
+        balance_sheet = ticker.quarterly_balance_sheet
+        cash_flow = ticker.quarterly_cashflow
         
         if income_stmt.empty or balance_sheet.empty or cash_flow.empty:
-            # Try quarterly as fallback
-            income_stmt = ticker.quarterly_financials
-            balance_sheet = ticker.quarterly_balance_sheet
-            cash_flow = ticker.quarterly_cashflow
+            income_stmt = ticker.financials
+            balance_sheet = ticker.balance_sheet
+            cash_flow = ticker.cashflow
             
         if income_stmt.empty or balance_sheet.empty or cash_flow.empty:
             return False
@@ -34,10 +36,13 @@ def fetch_single_ticker(symbol):
         sector = info.get('sector', 'Unknown')
         market_cap = info.get('marketCap', 0)
         
-        # Momentum (12-mo skipping last month)
+        # Momentum (12-mo up to QMJ_MAX_REPORT_DATE)
         momentum = 0
         try:
-            hist = ticker.history(period="1y")
+            max_dt = datetime.strptime(QMJ_MAX_REPORT_DATE, "%Y-%m-%d")
+            start_dt = (max_dt - timedelta(days=365)).strftime("%Y-%m-%d")
+            end_dt = (max_dt + timedelta(days=1)).strftime("%Y-%m-%d")
+            hist = ticker.history(start=start_dt, end=end_dt)
             if len(hist) > 20:
                 start = hist['Close'].iloc[0]
                 end = hist['Close'].iloc[-1]
@@ -50,6 +55,9 @@ def fetch_single_ticker(symbol):
         
         for date in dates:
             try:
+                report_date_str = date.isoformat() if hasattr(date, 'isoformat') else str(date)
+                if report_date_str[:10] > QMJ_MAX_REPORT_DATE:
+                    continue
                 record = {
                     "ticker": symbol,
                     "company_name": company_name,
@@ -58,7 +66,7 @@ def fetch_single_ticker(symbol):
                     "sector": sector,
                     "market_cap": market_cap,
                     "momentum": momentum,
-                    "report_date": date.isoformat() if hasattr(date, 'isoformat') else str(date),
+                    "report_date": report_date_str,
                     "net_income": float(income_stmt.loc["Net Income", date]) if "Net Income" in income_stmt.index else None,
                     "gross_profit": float(income_stmt.loc["Gross Profit", date]) if "Gross Profit" in income_stmt.index else None,
                     "total_revenue": float(income_stmt.loc["Total Revenue", date]) if "Total Revenue" in income_stmt.index else None,
@@ -131,7 +139,7 @@ def run_qmj_pipeline():
         dbt_dir = os.path.join(os.getcwd(), "src", "dbt_qmj")
         # Run dbt via python module to ensure compatibility
         result = subprocess.run(
-            ["python3", "-m", "dbt.cli.main", "run"],
+            [sys.executable, "-m", "dbt.cli.main", "run"],
             cwd=dbt_dir,
             capture_output=True,
             text=True

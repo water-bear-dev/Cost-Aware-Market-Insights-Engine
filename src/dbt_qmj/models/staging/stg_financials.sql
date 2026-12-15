@@ -29,3 +29,4 @@ SELECT
     TRY_CAST(raw_data.operating_cash_flow AS DOUBLE) AS operating_cash_flow
 FROM raw_data
 WHERE raw_data.ticker IS NOT NULL
+  AND TRY_CAST(raw_data.report_date AS TIMESTAMP)::DATE <= DATE '2026-09-30'
