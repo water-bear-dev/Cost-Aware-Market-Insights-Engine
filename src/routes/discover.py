@@ -236,26 +236,15 @@ def _fetch_movers() -> dict:
         europe_gain, europe_lose = get_category_movers(movers_europe)
         asia_gain, asia_lose = get_category_movers(movers_asia)
 
-        # Enrichment helper using Parallel Processing
+        # Enrichment helper using fast_info + cached company names (avoids slow t.info quoteSummary calls)
         def enrich_single(m):
             sym = m["ticker"]
+            m["company_name"] = _ticker_name_cache.get(sym, sym)
             try:
-                # 1. Quick check for name cache
-                if sym in _ticker_name_cache:
-                    m["company_name"] = _ticker_name_cache[sym]
-                
-                # 2. Fetch full info
-                t = yf.Ticker(sym)
-                info = t.info
-                m["company_name"] = info.get("shortName") or info.get("longName") or sym
-                m["pre_market_price"] = info.get("preMarketPrice")
-                m["pre_market_change"] = info.get("preMarketChangePercent")
-                m["post_market_price"] = info.get("postMarketPrice")
-                m["post_market_change"] = info.get("postMarketChangePercent")
-                m["currency"] = info.get("currency", "USD")
-                _ticker_name_cache[sym] = m["company_name"]
-            except:
-                m["company_name"] = _ticker_name_cache.get(sym, sym)
+                fi = yf.Ticker(sym).fast_info
+                m["currency"] = getattr(fi, "currency", "USD") or "USD"
+            except Exception:
+                m["currency"] = "USD"
             return m
 
         # Parallelize the network-heavy enrichment calls
@@ -450,12 +439,12 @@ def get_movers(request: Request):
     Returns today's top 10 gainers and losers. 
     Uses Stale-While-Revalidate pattern: 
     - Serves cached data instantly if available.
-    - If data is older than 15 mins (900s), triggers a background refresh.
+    - If data is older than 5 mins (300s), triggers a background refresh.
     """
     global _movers_cache
     
     current_time = time.time()
-    ttl = 900  # 15 minutes
+    ttl = 300  # 5 minutes
     
     # 1. If cache is completely empty, we must fetch synchronously once
     if not _movers_cache["data"]:
@@ -464,7 +453,7 @@ def get_movers(request: Request):
         _movers_cache["last_fetch"] = current_time
         return _movers_cache["data"]
 
-    # 2. If cache is expired (>15 mins), trigger background refresh but return stale data
+    # 2. If cache is expired (>5 mins), trigger background refresh but return stale data
     if current_time - _movers_cache["last_fetch"] > ttl:
         logger.info("Discover: Movers cache expired, triggering background refresh")
         
@@ -488,10 +477,10 @@ def get_movers(request: Request):
 @router.get("/discover/news")
 @limiter.limit("30/minute")
 def get_news(request: Request):
-    """Returns 10 most recent market headlines. Cache TTL: 1 hour; force-refreshes if cache empty."""
+    """Returns 10 most recent market headlines. Cache TTL: 15 minutes; force-refreshes if cache empty."""
     global _news_cache
     empty   = not _news_cache["data"] or not _news_cache["data"].get("articles")
-    expired = time.time() - _news_cache["last_fetch"] > 3600
+    expired = time.time() - _news_cache["last_fetch"] > 900
     if empty or expired:
         logger.info("Discover: fetching news (cache miss or expired)")
         _news_cache["data"] = _fetch_news()

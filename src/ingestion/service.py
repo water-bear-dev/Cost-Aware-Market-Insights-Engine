@@ -20,6 +20,11 @@ from src.clients.dynamo import get_table
 
 logger = structlog.get_logger(__name__)
 
+_HEADLINES_CACHE_TTL_SECONDS = 1200  # 20 minutes
+_GOOGLE_NEWS_COOLDOWN_SECONDS = 900  # 15 minutes backoff on 429
+_headlines_cache: dict[tuple[str, int], tuple[float, list[dict]]] = {}
+_google_news_cooldown_until: float = 0.0
+
 def fetch_headlines(ticker: str, max_count: int = 5) -> list[dict]:
     """
     Fetches the latest news headlines for a specific ticker.
@@ -34,6 +39,15 @@ def fetch_headlines(ticker: str, max_count: int = 5) -> list[dict]:
     Returns:
         list[dict]: A list of headline objects containing titles, URLs, and source info.
     """
+    import time as _time
+    global _google_news_cooldown_until
+
+    cache_key = (ticker.upper(), max_count)
+    now = _time.time()
+    cached = _headlines_cache.get(cache_key)
+    if cached and (now - cached[0]) < _HEADLINES_CACHE_TTL_SECONDS:
+        return list(cached[1])
+
     results = []
 
     try:
@@ -119,59 +133,86 @@ def fetch_headlines(ticker: str, max_count: int = 5) -> list[dict]:
             else:
                 search_term = f"{ticker}+stock"
 
-        url = f"https://news.google.com/rss/search?q={search_term}&hl=en-US&gl=US&ceid=US:en"
-        response = httpx.get(url, timeout=5.0)
-        response.raise_for_status()
-        
-        root = ET.fromstring(response.text)
-        items = root.findall('.//item')
-        
-        for item in items[:max_count]:
-            title_el = item.find('title')
-            link_el = item.find('link')
-            source_el = item.find('source')
-            pubdate_el = item.find('pubDate')
-            
-            title = title_el.text if title_el is not None else ''
-            link = link_el.text if link_el is not None else ''
-            source = source_el.text if source_el is not None else ''
-            pubdate = pubdate_el.text if pubdate_el is not None else ''
-            
-            if title:
-                results.append({
-                    'title': title,
-                    'url': link,
-                    'source': source,
-                    'published': pubdate
-                })
-        # Explicitly sort by publication date (newest first)
-        from email.utils import parsedate_to_datetime
-        def parse_date(art):
-            try:
-                # Standard RSS date format
-                return parsedate_to_datetime(art["published"])
-            except:
-                return datetime.min
-        
-        results.sort(key=parse_date, reverse=True)
+        if now >= _google_news_cooldown_until:
+            url = f"https://news.google.com/rss/search?q={search_term}&hl=en-US&gl=US&ceid=US:en"
+            response = httpx.get(
+                url,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; MarketInsightsEngine/1.0)"},
+                timeout=5.0,
+            )
+            if response.status_code == 429:
+                _google_news_cooldown_until = _time.time() + _GOOGLE_NEWS_COOLDOWN_SECONDS
+                logger.warning("Google News RSS rate-limited (429); cooling down", cooldown_seconds=_GOOGLE_NEWS_COOLDOWN_SECONDS)
+            else:
+                response.raise_for_status()
+
+                root = ET.fromstring(response.text)
+                items = root.findall('.//item')
+                
+                for item in items[:max_count]:
+                    title_el = item.find('title')
+                    link_el = item.find('link')
+                    source_el = item.find('source')
+                    pubdate_el = item.find('pubDate')
+                    
+                    title = title_el.text if title_el is not None else ''
+                    link = link_el.text if link_el is not None else ''
+                    source = source_el.text if source_el is not None else ''
+                    pubdate = pubdate_el.text if pubdate_el is not None else ''
+                    
+                    if title:
+                        results.append({
+                            'title': title,
+                            'url': link,
+                            'source': source,
+                            'published': pubdate
+                        })
+                # Explicitly sort by publication date (newest first)
+                from email.utils import parsedate_to_datetime
+                def parse_date(art):
+                    try:
+                        # Standard RSS date format
+                        return parsedate_to_datetime(art["published"])
+                    except:
+                        return datetime.min
+                
+                results.sort(key=parse_date, reverse=True)
 
     except Exception as e:
         logger.error("Failed to fetch Google News RSS", ticker=ticker, error=str(e))
     
-    # Fallback to yfinance news if Google News returned nothing
+    # Fallback to yfinance news if Google News returned nothing or is in cooldown
     if not results:
         try:
             t = yf.Ticker(ticker)
             news = t.news or []
             for n in news[:max_count]:
-                results.append({
-                    'title': n.get('title', ''),
-                    'url': n.get('link', ''),
-                    'source': n.get('publisher', ''),
-                    'published': ''
-                })
+                # Support both newer yfinance (>=0.2.50 nested 'content') and legacy flat schemas
+                content = n.get('content') if isinstance(n.get('content'), dict) else None
+                if content:
+                    title = content.get('title', '')
+                    url_obj = content.get('canonicalUrl') or content.get('clickThroughUrl') or {}
+                    link = url_obj.get('url', '') if isinstance(url_obj, dict) else ''
+                    provider = content.get('provider') or {}
+                    source = provider.get('displayName', '') if isinstance(provider, dict) else ''
+                    pubdate = content.get('pubDate', '')
+                else:
+                    title = n.get('title', '')
+                    link = n.get('link', '')
+                    source = n.get('publisher', '')
+                    pubdate = ''
+                if title:
+                    results.append({
+                        'title': title,
+                        'url': link,
+                        'source': source,
+                        'published': pubdate
+                    })
         except Exception:
             pass
+
+    if results:
+        _headlines_cache[cache_key] = (_time.time(), list(results))
     
     return results
 
